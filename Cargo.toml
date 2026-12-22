@@ -1,0 +1,13 @@
+[package]
+name = "alias_manual"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+
+[package.metadata.rust-analyzer]
+rustc_private = true
+
+# 调试时需要局部变量/完整 DWARF（这个 nightly 的 dev 默认只带 line-tables-only）
+[profile.dev]
+debug = 2

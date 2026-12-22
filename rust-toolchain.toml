@@ -1,0 +1,4 @@
+[toolchain]
+channel = "nightly-2026-12-10"   # 替换成 rustc +nightly -Vv 的实际日期
+components = ["rustc-dev", "rust-src"]
+profile = "minimal"

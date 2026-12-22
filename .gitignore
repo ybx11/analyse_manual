@@ -1,0 +1,4 @@
+/target
+# rustc driver 输出到当前目录的构建产物
+*.rlib
+/rmeta*/

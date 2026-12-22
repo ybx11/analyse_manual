@@ -1,0 +1,17 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "lldb",
+      "request": "launch",
+      "name": "Debug alias_manual",
+      "cargo": {
+        "args": ["build", "--bin=alias_manual"]
+      },
+      "args": ["--crate-type", "lib", "--edition", "2021", "testcases/00_hello.rs"],
+      "cwd": "${workspaceFolder}",
+      "sourceLanguages": ["rust"],
+      "env": { "MIR_ALIAS_FN": "foo" }
+    }
+  ]
+}
