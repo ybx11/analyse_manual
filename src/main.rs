@@ -82,7 +82,7 @@ impl Callbacks for DumpCallbacks {
 
         }
     
-        Compilation::Continue
+        Compilation::Stop
     }
 }
 

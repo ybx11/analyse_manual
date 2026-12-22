@@ -205,7 +205,7 @@ impl AliasState{
             if let Storage::Place(q) = k {
                 if let Some(suffix) = q.strip_prefix(&src_p){
                     if suffix.is_empty(){
-                        continue;
+                        continue;  
                     }
                     let mut proj = dst_p.project.clone();
                     proj.extend_from_slice(suffix);
