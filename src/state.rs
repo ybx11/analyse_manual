@@ -310,6 +310,39 @@ impl AliasState{
 
     }
 
+    //判断是否可能互相别名
+    pub fn my_alias_ptrs(&self, p:&Aplace, q: &Aplace) -> bool {
+        value_may_alias(&self.read(p), &self.read(q))
+}
+    //两个Place可能存储范围重叠
+    pub fn may_alias_places(&self, a: &Aplace, b: &Aplace) -> bool {
+        let da = self.denote(a);
+        let db = self.denote(b);
+        da.iter().any(|x| {
+            db.iter().any(|y| match (x,y) {
+                (Storage::Unknown,_) | (_,Storage::Unknown) => true,
+                (Storage::Place(p), Storage::Place(q)) => {
+                    p.is_prefix_of(q) || q.is_prefix_of(p)
+                }
+            })
+        })
+    }
+
+    pub fn alias_groups(&self) -> BTreeMap<Storage,BTreeSet<Storage>> {
+        let mut groups: BTreeMap<Storage, BTreeSet<Storage>> = BTreeMap::new();
+
+        for src in self.pts.keys() {
+            if matches!(src,Storage::Unknown) {
+                continue;
+            }
+
+            for target in self.points_to(src) {
+                groups.entry(target).or_default().insert(src.clone());
+            }
+        }
+        groups
+    }
+
 }
 
 enum TransferPlan {
@@ -329,6 +362,16 @@ fn project_to(s:Storage, p: Proj) -> Storage {
         Storage::Unknown => Storage::Unknown
     }
 }
+
+//用于对已有的state进行别名分析（即对breeset进行做交集、判断两个place可能重合）
+pub fn value_may_alias(a: &BTreeSet<Storage>, b: &BTreeSet<Storage>) -> bool {
+    if a.contains(&Storage::Unknown) || b.contains(&Storage::Unknown) {
+        return true;
+    }
+    !a.is_disjoint(b)
+}
+
+
 
 
 #[cfg(test)]

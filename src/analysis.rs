@@ -169,6 +169,36 @@ impl<'tcx> AliasAnalysis<'tcx>{
         }
 }
 
+//别名分析的输出
+//write!：只写入格式化内容，不自动换行；
+//writeln!：在内容末尾自动追加一个换行符 \n。
+fn write_alias_target(
+    out: &mut dyn std::io::Write,
+    state: &AliasState,
+) -> std::io::Result<()> {
+    let groups = state.alias_groups();
+    write!(out, "targets")?;
+
+    if groups.is_empty() {
+        return writeln!(out, "{{}}");
+    }
+    for (i,(target, sources)) in groups.iter().enumerate() {
+        if i>0 {
+            write!(out, ";")?;
+        }
+
+        write!(out, "{target} <- {{")?;
+        for (j, src) in sources.iter().enumerate() {
+            if j > 0 {
+                write!(out, ",")?;;
+            }
+            write!(out,"{src}")?;
+        }
+        write!(out,"}}")?;
+    }
+    writeln!(out)
+}
+
 pub fn dump_alias_result(
     out: &mut dyn Write,
     analysis: &AliasAnalysis<'_>,
@@ -186,10 +216,16 @@ pub fn dump_alias_result(
 
         let mut state = result.entry[bb.as_usize()].clone();
         for (i,stmt) in block.statements.iter().enumerate() {
+            writeln!(out, "stmt {i} {:?}:=>",stmt)?;
+            let before = state.clone();
             analysis.apply_statement(&mut state, stmt);
             //最初使用{:?} Debug；结构太过繁琐
             //为这些类型实现简单的Display
-            writeln!(out, "stmt {i} {:?} => {}", stmt, state)?;
+            if state != before {
+                writeln!(out, "{}",  state)?;
+                write_alias_target(out, &state)?;
+            }
+            
         }
         //关于终止符的处理先搁置，用符号先隔开
         analysis.apply_terminator(&mut state, &block.terminator);
