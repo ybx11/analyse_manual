@@ -2,6 +2,8 @@
 //主要原因是想得到方便处理的place，同时消除生命周期<'txc>的影响
 //为analysize模块提供工具
 
+use core::fmt;
+
 use rustc_middle::mir::{Body, Place, PlaceElem};
 use rustc_middle::ty::{self, Ty};
 
@@ -17,6 +19,27 @@ pub enum Proj{
 pub struct Aplace{
     pub local : u32,
     pub project : Vec<Proj>,
+}
+//优化结果展示形式
+impl fmt::Display for Proj {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Proj::Deref => write!(f, ".*"),
+            Proj::Field(i) => write!(f,".{i}"),
+            Proj::Index => write!(f,"[*]"),
+            Proj::Downcast(v) => write!(f,"#{v}"),
+        }
+    }
+}
+
+impl fmt::Display for Aplace {
+    fn fmt(&self,f:&mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "_{}",self.local)?;
+        for p in &self.project {
+            write!(f,"{p}")?;
+        }
+        Ok(())
+    }
 }
 
 impl Aplace{

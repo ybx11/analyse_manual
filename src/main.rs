@@ -58,15 +58,20 @@ impl Callbacks for DumpCallbacks {
             }
         }
         let body = tcx.optimized_mir(def_id);
-        //重要用于输出到终端的打印功能
-        //MIR专用打印机
-        //MirWriter<'a, 'tcx> 是 rustc_middle::mir::pretty 里提供的 MIR 文本
-        let mut mir = Vec::new();
-        MirWriter::new(tcx)
-            .write_mir_fn(body, &mut mir)
-            .unwrap();
-        out.write_all(&mir).unwrap();
-        writeln!(out).unwrap();
+        //环境变量为MIR_PRESENT有值时才在终端展示MIR
+        if std::env::var_os("MIR_PRESENT").is_some(){
+            
+            //重要用于输出到终端的打印功能
+            //MIR专用打印机
+            //MirWriter<'a, 'tcx> 是 rustc_middle::mir::pretty 里提供的 MIR 文本
+            let mut mir = Vec::new();
+            MirWriter::new(tcx)
+                .write_mir_fn(body, &mut mir)
+                .unwrap();
+            out.write_all(&mir).unwrap();
+            writeln!(out).unwrap();
+        }
+
 
         if std::env::var_os("MIR_ALIAS_STATE").is_some() {
             let analysis = AliasAnalysis::new(tcx, body);
@@ -93,5 +98,5 @@ fn main() {
     dbg!(&filter);
     dbg!(&at_args);
     compiler_entrypoint(&at_args,&mut DumpCallbacks{filter});
-    println!("Hello, world!");
+    println!("分析结束！");
 }

@@ -2,6 +2,7 @@
 
 #![allow(dead_code)]
 
+use std::fmt;
 use rustc_mir_dataflow::JoinSemiLattice;
 use std::collections::{BTreeMap, BTreeSet};
 use crate::trans_place::{Aplace,Proj};
@@ -16,6 +17,43 @@ pub enum Storage {
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct AliasState {
     pub pts: BTreeMap<Storage, BTreeSet<Storage>>,
+}
+
+impl fmt::Display for Storage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Storage::Place(p) => write!(f, "{p}"),
+            Storage::Unknown => write!(f, "Unknown"),
+        }
+    }
+}
+
+impl fmt::Display for AliasState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let entries: Vec<_> = self
+            .pts
+            .iter()
+            .filter(|(_, vs)| !vs.is_empty())
+            .collect();
+        if entries.is_empty() {
+            return write!(f, "{{}}");
+        }
+        write!(f, "{{ ")?;
+        for (i, (k, vs)) in entries.iter().enumerate() {
+            if i > 0 {
+                write!(f, ", ")?;
+            }
+            write!(f, "{k} -> {{")?;
+            for (j, v) in vs.iter().enumerate() {
+                if j > 0 {
+                    write!(f, ", ")?;
+                }
+                write!(f, "{v}")?;
+            }
+            write!(f, "}}")?;
+        }
+        write!(f, " }}")
+    }
 }
 
 //引入join运算,将other的映射并入

@@ -179,7 +179,7 @@ pub fn dump_alias_result(
     for (bb,block) in body.basic_blocks.iter_enumerated() {
         writeln!(
             out,
-            "[alais] {:?} entry: {:?}",
+            "[alais] {:?} entry: {}",
             bb,
             result.entry[bb.as_usize()]
         )?;
@@ -187,7 +187,9 @@ pub fn dump_alias_result(
         let mut state = result.entry[bb.as_usize()].clone();
         for (i,stmt) in block.statements.iter().enumerate() {
             analysis.apply_statement(&mut state, stmt);
-            writeln!(out, "stmt {i} {:?} => {:?}", stmt, state)?;
+            //最初使用{:?} Debug；结构太过繁琐
+            //为这些类型实现简单的Display
+            writeln!(out, "stmt {i} {:?} => {}", stmt, state)?;
         }
         //关于终止符的处理先搁置，用符号先隔开
         analysis.apply_terminator(&mut state, &block.terminator);
