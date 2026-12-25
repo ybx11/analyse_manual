@@ -2,6 +2,7 @@
 //现针对 StatementKind::Assign(Box<(Place<'tcx>, Rvalue<'tcx>)>)
 
 use std::collections::{BTreeSet, VecDeque};
+use std::path::StripPrefixError;
 use std::vec;
 
 use rustc_middle::mir::{
@@ -69,6 +70,8 @@ impl<'tcx> AliasAnalysis<'tcx>{
             _ => {}
         }
     }
+    //place不是引用，而rvalue是引用： Place<'tcx> 是 Copy 的轻量句柄；但Rvalue<'tcx> 比较大且不是 Copy；
+    //重点关注是否实现了copy
     pub fn apply_assign(&self, state: &mut AliasState, place: Place<'tcx>, rvalue: &Rvalue<'tcx>){
         //将place转化为Aplace
         let dest = normalize(self.body, place);
@@ -85,8 +88,8 @@ impl<'tcx> AliasAnalysis<'tcx>{
                     state.write_strong(&dest, BTreeSet::new());
                 }
             }
-            Rvalue::Ref(_,_ ,place ) => {
-                let ap =normalize(self.body, *place);
+            Rvalue::Ref(_,_ ,p ) => {
+                let ap =normalize(self.body, *p);
                 let value = state.denote(&ap);
                 state.write_strong(&dest, value);
             }
@@ -115,6 +118,61 @@ impl<'tcx> AliasAnalysis<'tcx>{
         ) {
             //关于其他终结符后便再补充，先按照没有这类终结符
             match &terminator.kind {
+                TerminatorKind::Call { func, args, destination, ..} => {
+                    // 1. 先算参数及闭包环境里可达的指针目标
+                    //确定这个call会影响到地址片段
+                    let mut roots =self.eval_operand_deep(state, func);
+                    for arg in args {
+                        roots.extend(self.eval_operand_deep(state, &arg.node));
+                    }
+                    //2.callee 可能改写这些内存
+                    //这一部分应该是完成过程间别名分析的关键部分，后续要实现过程间可以从这里展开
+                    if !roots.is_empty() {
+                        state.havoc_reachable(roots);
+                    }
+
+                    //3.返回值未知（按目标 place 的实际类型判断）
+                    let dest = normalize(self.body, *destination);
+                    let dest_ty = destination.ty(&self.body.local_decls, self.tcx).ty;
+
+                    let value = if self.type_may_contain_ptr(dest_ty) {
+                        BTreeSet::from([Storage::Unknown])
+                    }
+                    else {
+                        BTreeSet::new()
+                    };
+
+                    state.write_strong(&dest, value);
+                }
+                //显式尾调用（become 语法)
+                TerminatorKind::TailCall { func, args, .. } => {
+                    let mut roots = self.eval_operand_deep(state, func);
+                    for arg in args {
+                        roots.extend(self.eval_operand_deep(state, &arg.node));
+                    }
+
+                    if !roots.is_empty() {
+                        state.havoc_reachable(roots);
+                    }
+
+                    // tail call 直接返回给当前调用者，_0 的值视为未知
+                    let ret_ty = self.body.return_ty();
+                    let ret = Aplace::aplace_new(0);
+                    let value = if self.type_may_contain_ptr(ret_ty) {
+                        BTreeSet::from([Storage::Unknown])
+                    } else {
+                        BTreeSet::new()
+                    };
+                    state.write_strong(&ret, value);
+                }
+                TerminatorKind::Drop { place, .. } => {
+                    let ap = normalize(self.body, *place);
+                    let roots = state.denote(&ap);
+                    state.havoc_reachable(roots);
+                }
+                TerminatorKind::InlineAsm {..} | TerminatorKind::Yield {..} => {
+                    state.havoc_all();
+                }
                 _ =>{}
             }
         }
@@ -167,6 +225,73 @@ impl<'tcx> AliasAnalysis<'tcx>{
 
             AliasResult { entry }
         }
+
+        //补全关于terminal终结符引发的别名，所需要的方法
+        /// 读操作数时连同聚合值内部字段中保存的指针一起收集。
+        /// 用于过程调用：通过值传递的结构体/闭包里的指针，callee 也能间接写穿。
+        fn eval_operand(
+            &self,
+            state: &AliasState,
+            operand: &Operand<'tcx>
+        ) ->BTreeSet<Storage> {
+            //不含指针类型就跳过
+            let ty = operand.ty(&self.body.local_decls, self.tcx);
+            if !self.type_may_contain_ptr(ty ) {
+                return BTreeSet::new();
+            }
+            match operand {
+                Operand::Copy(p) | Operand::Move(p) => {
+                    let ap = normalize(self.body, *p);
+                    state.read(&ap)
+                }
+                Operand::Constant(c) => {
+                    //常量指针返回unknown
+                  if  self.type_may_contain_ptr(c.ty()) {
+                    BTreeSet::from([Storage::Unknown])
+                  }
+                  else {
+                    BTreeSet::new()
+                  }
+                }
+                Operand::RuntimeChecks(_) => {BTreeSet::new()}
+            }
+        }
+        fn eval_operand_deep(
+            &self,
+            state: &AliasState,
+            operand: &Operand<'tcx>,
+        ) -> BTreeSet<Storage> {
+               let ty = operand.ty(&self.body.local_decls,self.tcx);
+               //非指针类型
+               if !self.type_may_contain_ptr(ty) || matches!(ty.kind(), ty::FnPtr(..) | ty::FnDef(..)) {
+                return BTreeSet::new();
+               }
+               match operand {
+                Operand::Copy(place) | Operand::Move(place) => {
+                    let ap = normalize(self.body, *place);
+                    let mut out = state.read(&ap);
+                    for s in state.denote(&ap) {
+                        match s {
+                            Storage::Unknown => {
+                                out.insert(Storage::Unknown);
+                            }
+                            Storage::Place(p) => {
+                                for(k,vs) in &state.pts {
+                                    if let Storage::Place(q) =k {
+                                        if p.is_prefix_of(q) {
+                                            out.extend(vs.iter().cloned());
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    out
+                    
+                }
+                _ => {self.eval_operand(state,operand)}
+               }
+        }
 }
 
 //别名分析的输出
@@ -190,7 +315,7 @@ fn write_alias_target(
         write!(out, "{target} <- {{")?;
         for (j, src) in sources.iter().enumerate() {
             if j > 0 {
-                write!(out, ",")?;;
+                write!(out, ",")?;
             }
             write!(out,"{src}")?;
         }

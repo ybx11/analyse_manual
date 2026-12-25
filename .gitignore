@@ -2,3 +2,5 @@
 # rustc driver 输出到当前目录的构建产物
 *.rlib
 /rmeta*/
+/test_rust
+.claude/settings.local.json

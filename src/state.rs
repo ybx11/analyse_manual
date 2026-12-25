@@ -343,6 +343,58 @@ impl AliasState{
         groups
     }
 
+    //从给定的根位置集合出发，把沿途“可达”的所有存储位置都改成 Unknown（信息未知/可能被任意修改）
+    //补充为过程间类型的关键部分，到时就要将参数更新，而不是Unknown
+    pub fn havoc_reachable(
+        &mut self,
+        root: BTreeSet<Storage>,
+    ) {
+        let mut work: Vec<Storage> = root.into_iter().into_iter().collect();
+        let mut seen: BTreeSet<Storage> = BTreeSet::new();
+
+        while let Some(s) = work.pop() {
+            if !seen.insert(s.clone()) {
+                continue;
+            }
+            if s == Storage::Unknown {
+                // Unknown 目标可能指向任意内存
+                //所有都有可能被修改
+                self.havoc_all();
+                return;
+            }
+            //收集可达的指针集合
+            for t in self.points_to(&s ) {
+                work.push(t);
+            }
+
+            //关于s可能访问的字段
+            if let Storage::Place(p) = &s {
+                let sub_value: Vec<Storage> = self
+                    .pts.iter()
+                    .filter(|(k,_)|{
+                        matches!(k,Storage::Place(q) if p.is_prefix_of(q))
+                    })
+                    .flat_map(|(_,vs)| vs.iter().cloned())
+                    .collect();
+                for t in sub_value {
+                    work.push(t);
+                }
+            }
+
+            //把该位置及其子字段标记成Uknown
+            self.kill_prefix(&s);
+            self.pts.insert(s.clone(), BTreeSet::from([Storage::Unknown]));
+        }
+    }
+
+    //给每个部分都添加unknown
+    pub fn havoc_all(&mut self) {
+        for set in self.pts.values_mut() {
+            set.insert(Storage::Unknown);
+        }
+        self.pts.entry(Storage::Unknown).or_default().insert(Storage::Unknown);
+    }
+
 }
 
 enum TransferPlan {

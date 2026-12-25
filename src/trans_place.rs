@@ -100,11 +100,22 @@ pub fn normalize<'tcx>(body: &Body<'tcx>, place: Place<'tcx>) -> Aplace{
             }
             PlaceElem::Downcast(_,idx ) => {
                 apl.project.push(Proj::Downcast(idx.as_u32()));
+
             }
             PlaceElem::Index(_)
             | PlaceElem::ConstantIndex { .. }
             |PlaceElem::Subslice { .. } => {
                 apl.project.push(Proj::Index);
+                if let Some(elem_ty) = ty.builtin_index() {
+                    ty = elem_ty;
+                }
+            }
+
+            PlaceElem::OpaqueCast(t)  | PlaceElem::UnwrapUnsafeBinder(t) => {
+                ty = t;
+            }
+            PlaceElem::PhantomDeref => {
+                apl.project.push(Proj::Deref);
             }
             _ =>{}
 
